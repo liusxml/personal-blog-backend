@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -29,11 +30,11 @@ public class CommentEventListener {
     private final INotificationService notificationService;
 
     /**
-     * 处理点赞事件（事务提交后异步）
+     * 处理点赞事件（事务提交后异步，Spring 6.2 要求 @TransactionalEventListener 搭配显式 REQUIRES_NEW）
      */
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void handleCommentLiked(CommentLikedEvent event) {
         log.info("处理点赞事件: commentId={}", event.getCommentId());
 
@@ -42,11 +43,11 @@ public class CommentEventListener {
     }
 
     /**
-     * 处理取消点赞事件（事务提交后异步）
+     * 处理取消点赞事件（事务提交后异步，Spring 6.2 要求 @TransactionalEventListener 搭配显式 REQUIRES_NEW）
      */
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void handleCommentUnliked(CommentUnlikedEvent event) {
         log.info("处理取消点赞事件: commentId={}", event.getCommentId());
 
