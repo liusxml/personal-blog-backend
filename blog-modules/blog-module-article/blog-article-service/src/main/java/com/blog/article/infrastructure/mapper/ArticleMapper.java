@@ -20,7 +20,7 @@ import java.util.List;
  * 自定义查询方法说明：
  * </p>
  * <ul>
- * <li>相关文章推荐已迁移至 Qdrant Cloud 语义搜索（见 ArticleServiceImpl.getRelatedArticles）</li>
+ * <li>相关文章推荐已迁移至自建 Qdrant 语义搜索（见 ArticleServiceImpl.getRelatedArticles）</li>
  * <li>降级策略（同分类、最新文章）下线 SQL 不变</li>
  * </ul>
  *

@@ -1,8 +1,8 @@
 package com.blog.ai.service.impl;
 
+import com.blog.ai.api.dto.ArticleSummaryDTO;
 import com.blog.ai.api.dto.AskRequestDTO;
 import com.blog.ai.api.dto.AskResponseDTO;
-import com.blog.ai.api.dto.ArticleSummaryDTO;
 import com.blog.ai.api.service.RagService;
 import com.blog.ai.api.service.TextEmbeddingService;
 import dev.langchain4j.data.embedding.Embedding;
@@ -30,8 +30,8 @@ import java.util.stream.Collectors;
  * </p>
  * <ul>
  *   <li>{@link TextEmbeddingService}：将问题文本转为向量</li>
- *   <li>{@link ChatLanguageModel}：LangChain4j 自动注入 DashScope Chat 模型</li>
- *   <li>{@link EmbeddingStore}：由 {@code QdrantEmbeddingStoreConfig} 配置的 Qdrant Cloud 向量存储提供</li>
+ *   <li>{@link ChatModel}：LangChain4j 自动注入 DashScope Chat 模型</li>
+ *   <li>{@link EmbeddingStore}：由 {@code QdrantEmbeddingStoreConfig} 配置的自建 Qdrant 向量存储提供</li>
  * </ul>
  *
  * @author liusxml
@@ -44,7 +44,9 @@ public class RagServiceImpl implements RagService {
 
     private final TextEmbeddingService embeddingService;
 
-    /** LangChain4j 通过 dashscope-spring-boot-starter 自动注入 QwenChatModel */
+    /**
+     * LangChain4j 通过 dashscope-spring-boot-starter 自动注入 QwenChatModel
+     */
     private final ChatModel chatModel;
 
     /**

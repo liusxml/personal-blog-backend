@@ -22,7 +22,7 @@ import java.util.List;
  * 文章向量生成处理器
  *
  * <p>
- * 负责在文章发布、更新或删除时，管理 Qdrant Cloud 和 MySQL 中的向量数据。
+ * 负责在文章发布、更新或删除时，管理自建 Qdrant 和 MySQL 中的向量数据。
  * </p>
  *
  * <p>
@@ -56,7 +56,9 @@ public class ArticleEmbeddingHandler {
     private final EmbeddingStore<TextSegment> embeddingStore;
     private final ArticleMapper articleMapper;
 
-    /** 内容截取最大字符数（防止超出 Token 上限） */
+    /**
+     * 内容截取最大字符数（防止超出 Token 上限）
+     */
     private static final int MAX_CONTENT_CHARS = 500;
 
     // ─── 写入 ───────────────────────────────────────────────────────────────

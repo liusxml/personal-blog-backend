@@ -17,7 +17,7 @@
 | 认证 | Spring Security + JJWT | 0.13.0 |
 | AI 框架 | LangChain4j | 1.12.2 |
 | AI 模型 | 通义千问 DashScope（qwen-plus）| — |
-| 向量数据库 | Qdrant Cloud（gRPC）| — |
+| 向量数据库 | Qdrant（VPS 自建 gRPC）| v1.21.0 |
 | SSH 运维 | Apache MINA SSHD | 2.17.1 |
 | 对象存储 | Bitiful OSS（AWS S3 兼容 SDK）| AWS SDK 2.38 |
 | API 文档 | SpringDoc OpenAPI（Swagger UI）| 2.8.16 |
@@ -355,9 +355,10 @@ SecurityConfig（白名单路径直接放行）
 | `JWT_SECRET` | JWT 签名密钥（≥256 bit）| 生产必填 |
 | `JWT_EXPIRATION` | Token 过期时间（ms，默认 7200000）| 可选 |
 | `DASHSCOPE_API_KEY` | 通义千问 DashScope API Key | AI 功能必填 |
-| `QDRANT_HOST` | Qdrant Cloud 集群地址 | AI 功能必填 |
-| `QDRANT_PORT` | Qdrant gRPC 端口（默认 6334）| AI 功能必填 |
-| `QDRANT_API_KEY` | Qdrant Cloud API Key | AI 功能必填 |
+| `QDRANT_HOST` | 自建 Qdrant 地址（prod 默认 `qdrant`，dev 默认 `127.0.0.1`）| 可选 |
+| `QDRANT_PORT` | Qdrant gRPC 端口（默认 `6334`）| 可选 |
+| `QDRANT_USE_TLS` | 是否启用 gRPC TLS（自建内网默认 `false`）| 可选 |
+| `QDRANT_API_KEY` | 自建 Qdrant 鉴权 API Key | AI 功能必填 |
 | `BITIFUL_ACCESS_KEY` | Bitiful OSS Access Key | 文件功能必填 |
 | `BITIFUL_SECRET_KEY` | Bitiful OSS Secret Key | 文件功能必填 |
 | `BITIFUL_BUCKET` | Bitiful Bucket 名 | 文件功能必填 |
@@ -387,8 +388,7 @@ SecurityConfig（白名单路径直接放行）
 
 # 2. 配置环境变量（本地开发最小集）
 export DASHSCOPE_API_KEY=sk-xxx          # AI 功能（可选）
-export QDRANT_API_KEY=your-qdrant-key    # AI 功能（可选）
-export QDRANT_HOST=your-qdrant-host      # AI 功能（可选）
+export QDRANT_API_KEY=your-qdrant-key    # AI 功能（可选，需配合本地或 SSH 隧道映射 127.0.0.1:6334）
 
 # 3. 编译打包（跳过测试）
 mvn clean package -DskipTests
