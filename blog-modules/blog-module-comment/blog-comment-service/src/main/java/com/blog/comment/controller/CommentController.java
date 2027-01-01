@@ -1,10 +1,12 @@
 package com.blog.comment.controller;
 
 import com.blog.comment.api.dto.CommentDTO;
+import com.blog.comment.api.dto.CommentReportDTO;
 import com.blog.comment.api.enums.CommentTargetType;
 import com.blog.comment.api.vo.CommentTreeVO;
 import com.blog.comment.api.vo.CommentVO;
 import com.blog.comment.service.ICommentService;
+import com.blog.common.annotation.RateLimit;
 import com.blog.common.exception.BusinessException;
 import com.blog.common.exception.SystemErrorCode;
 import com.blog.common.model.Result;
@@ -49,6 +51,7 @@ public class CommentController {
      * @return 评论ID
      */
     @PostMapping
+    @RateLimit(keyPrefix = "comment:create", maxRequests = 5, windowSeconds = 60)
     @Operation(summary = "创建评论")
     public Result<Long> create(@Valid @RequestBody CommentDTO dto) {
         Serializable id = commentService.saveByDto(dto);
@@ -171,7 +174,7 @@ public class CommentController {
     @PostMapping("/{id}/report")
     @Operation(summary = "举报评论")
     public Result<Long> report(@PathVariable Long id,
-                               @Valid @RequestBody com.blog.comment.api.dto.CommentReportDTO dto) {
+                               @Valid @RequestBody CommentReportDTO dto) {
         dto.setCommentId(id);
         return Result.success(commentService.reportComment(dto));
     }
@@ -185,9 +188,9 @@ public class CommentController {
      */
     @PostMapping("/reports/{reportId}/approve")
     @Operation(summary = "审核通过举报", description = "需要管理员权限")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     public Result<Void> approveReport(@PathVariable Long reportId,
-                                      @org.springframework.web.bind.annotation.RequestParam(required = false) String remark) {
+                                      @RequestParam(required = false) String remark) {
         commentService.approveReport(reportId, remark);
         return Result.success();
     }

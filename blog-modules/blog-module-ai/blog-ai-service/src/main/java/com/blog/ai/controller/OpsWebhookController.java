@@ -12,13 +12,16 @@ import org.apache.commons.codec.digest.HmacAlgorithms;
 import org.apache.commons.codec.digest.HmacUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Arrays;
 
 /**
  * GitHub Actions Webhook 接收器
@@ -46,11 +49,14 @@ import java.security.MessageDigest;
 @RequiredArgsConstructor
 public class OpsWebhookController {
 
-    /** Webhook Secret，在 GitHub 仓库设置中配置，生产环境通过环境变量注入 */
-    @Value("${app.ops.webhook-secret:}")
+    /**
+     * Webhook Secret，与 application.yaml 中的 ops.webhook-secret 保持一致
+     */
+    @Value("${ops.webhook-secret:}")
     private String webhookSecret;
 
     private final IOpsCiEventService opsCiEventService;
+    private final Environment environment;
 
     /**
      * 接收 GitHub Actions {@code workflow_run} 事件。
@@ -104,8 +110,12 @@ public class OpsWebhookController {
      */
     private boolean verifySignature(byte[] payload, String signature) {
         if (StringUtils.isBlank(webhookSecret)) {
-            log.warn("webhook-secret 未配置，跳过验签（仅限开发环境）");
-            return true;
+            if (isDevOrTestProfile()) {
+                log.warn("webhook-secret 未配置，开发/测试环境跳过验签");
+                return true;
+            }
+            log.error("生产环境未配置 ops.webhook-secret，拒绝 Webhook 请求（fail-closed）");
+            return false;
         }
         if (StringUtils.isBlank(signature) || !signature.startsWith("sha256=")) {
             return false;
@@ -114,8 +124,13 @@ public class OpsWebhookController {
         String expectedSig = "sha256=" + expectedHex;
         // constant-time 比较（防时序攻击，遵循 GitHub 官方文档要求）
         return MessageDigest.isEqual(
-                expectedSig.getBytes(),
-                signature.getBytes()
+                expectedSig.getBytes(StandardCharsets.UTF_8),
+                signature.getBytes(StandardCharsets.UTF_8)
         );
+    }
+
+    private boolean isDevOrTestProfile() {
+        return Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(p -> "dev".equalsIgnoreCase(p) || "test".equalsIgnoreCase(p));
     }
 }

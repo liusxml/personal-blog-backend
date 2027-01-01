@@ -27,9 +27,7 @@
     <!-- 彩色控制台（开发阶段 / 降级 fallback）-->
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %clr(%-5level){blue} [%clr(%thread){magenta}] [%X{traceId}/%X{spanId}]
-                %clr(%logger{40}){cyan}: %msg%n
-            </pattern>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %clr(%-5level){blue} [%clr(%thread){magenta}] [%X{traceId}/%X{spanId}] %clr(%logger{40}){cyan}: %msg%n</pattern>
             <charset>UTF-8</charset>
         </encoder>
     </appender>
@@ -38,13 +36,16 @@
     <!-- Docker Daemon 负责日志轮转，Alloy 侧车负责采集并推送到 Grafana Cloud Loki -->
     <appender name="JSON_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder class="net.logstash.logback.encoder.LogstashEncoder">
-            <!-- 自动包含 MDC 中的 traceId / spanId（OTel Agent 注入）-->
+            <!-- 自动包含 MDC 中的 traceId / spanId（Micrometer）及 trace_id / span_id（OTel Agent 默认键名）-->
             <includeMdcKeyName>traceId</includeMdcKeyName>
             <includeMdcKeyName>spanId</includeMdcKeyName>
+            <includeMdcKeyName>trace_id</includeMdcKeyName>
+            <includeMdcKeyName>span_id</includeMdcKeyName>
             <includeMdcKeyName>userId</includeMdcKeyName>
             <!-- 自定义字段 -->
             <customFields>{"app":"${APP_NAME}","env":"prod"}</customFields>
-            <!-- ISO8601 时间戳，便于 Loki 解析 -->
+            <!-- ISO8601 UTC 时间戳，显式绑定 UTC 时区确保 'Z' 后缀与真实时间完全一致 -->
+            <timeZone>UTC</timeZone>
             <timestampPattern>yyyy-MM-dd'T'HH:mm:ss.SSS'Z'</timestampPattern>
         </encoder>
     </appender>

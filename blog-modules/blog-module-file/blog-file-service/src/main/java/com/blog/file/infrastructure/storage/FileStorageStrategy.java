@@ -62,6 +62,16 @@ public interface FileStorageStrategy {
     String getBucketName();
 
     /**
+     * 检查文件在对象存储中是否真实存在
+     *
+     * @param fileKey 存储键
+     * @return 是否存在
+     */
+    default boolean exists(String fileKey) {
+        return true;
+    }
+
+    /**
      * 删除文件（软删除后调用）
      *
      * @param fileKey 存储键

@@ -69,13 +69,15 @@ spring:
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:s3cr3t_r00t_p@ssw0rd}  # 生产环境通过环境变量注入
     
-    # HikariCP 连接池优化配置
+    # HikariCP 连接池优化配置（对齐 MySQL wait_timeout=600s，max-lifetime 必须严格小于 wait_timeout）
     hikari:
-      maximum-pool-size: 20                     # 最大连接数 (CPU核数*2 + 磁盘数)
-      minimum-idle: 20                          # 最小空闲连接数
+      maximum-pool-size: 10                     # 最大连接数（适配单机 VPS 与 MySQL max_connections=80）
+      minimum-idle: 4                           # 最小空闲连接数（小于 maximum-pool-size 使 idle-timeout 生效）
       connection-timeout: 30000                 # 连接超时时间(ms)
-      idle-timeout: 600000                      # 空闲存活时间(ms)
-      max-lifetime: 1800000                     # 连接最大生命周期(ms)
+      idle-timeout: 300000                      # 空闲存活时间(ms, 5分钟)
+      max-lifetime: 540000                      # 连接最大生命周期(ms, 9分钟 < MySQL wait_timeout 10分钟)
+      keepalive-time: 240000                    # 空闲连接保活探测间隔(ms, 4分钟 < max-lifetime)
+      leak-detection-threshold: 60000           # 连接泄漏告警阈值(ms, 60秒)
 
   # ------------------------------------------------------------
   # Redis 配置
@@ -87,16 +89,10 @@ spring:
       database: 0                               # 使用的数据库索引 (0-15)
       password: ${REDIS_PASSWORD:s3cr3t_r00t_p@ssw0rd} # Redis 密码（生产环境通过环境变量注入）
       timeout: 3000ms                           # 连接超时时间
-      
-      # Lettuce 连接池配置（Spring Boot 2.0+ 默认使用 Lettuce）
+
+      # Lettuce 客户端配置（Spring Boot 3.5 默认共享异步连接，未引入 commons-pool2 时 pool 配置无效）
       lettuce:
-        pool:
-          max-active: 20                        # 最大活跃连接数
-          max-idle: 10                          # 最大空闲连接数
-          min-idle: 5                           # 最小空闲连接数（保持连接池预热）
-          max-wait: 3000ms                      # 连接池阻塞最大等待时间
         shutdown-timeout: 100ms                 # 关闭超时
-        keepalive: true                         # TCP Keepalive：防止NAT/防火墙因空闲超时切断连接（日志每5分钟Reconnecting的根因）
 
   # ------------------------------------------------------------
   # Spring AI 配置（Google Gemini 模型 + MCP Server/Client）
@@ -181,33 +177,14 @@ mybatis-plus:
 #  4. 安全配置 (Custom Security)
 # ==============================================================================
 app:
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:*}
   security:
-    # 鉴权白名单 (无需登录即可访问)
+    # 非 API 静态文档白名单（API 与 Actuator 权限由 SecurityConfig 按 HTTP 方法精细隔离）
     permit-all-urls:
-      # API 文档 & 监控
       - "/v3/api-docs/**"
       - "/swagger-ui/**"
       - "/swagger-ui.html"
-      - "/actuator/**"
-      # 认证
-      - "/api/v1/auth/register"
-      - "/api/v1/auth/login"
-      # 文章（只读，公开）
-      - "/api/v1/articles"
-      - "/api/v1/articles/**"
-      # 分类 & 标签（只读，公开）
-      - "/api/v1/categories/**"
-      - "/api/v1/tags/**"
-      # 评论（只读，公开）
-      - "/api/v1/comments/tree"
-      - "/api/v1/comments"
-      # 文件预签名 URL（前端跨域刷新用）
-      - "/api/v1/files/*/access-url"
-      # AI 问答（公开，无需登录）
-      - "/api/v1/ai/**"
-      # GitHub Webhook（公开，安全由 HMAC-SHA256 验签保障，无 JWT）
-      - "/api/v1/webhooks/**"
-      # 注：Spring AI MCP Server 端点（/mcp、/mcp/**、/sse）已纳入 SecurityConfig.jwtChain 强制要求管理员 Bearer Token 鉴权
 
     # JWT 认证配置
     jwt-secret: ${JWT_SECRET:dev-blog-jwt-secret-key-minimum-256-bits-change-in-production-environment}

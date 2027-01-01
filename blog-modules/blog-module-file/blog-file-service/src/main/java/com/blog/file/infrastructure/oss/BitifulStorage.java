@@ -16,6 +16,8 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -291,6 +293,36 @@ public class BitifulStorage implements FileStorageStrategy {
         return properties.getBucket();
     }
 
+    /**
+     * 检查对象是否存在于 Bitiful S3 存储中
+     *
+     * @param fileKey 存储键
+     * @return 存在返回 true，404 返回 false
+     */
+    @Override
+    public boolean exists(String fileKey) {
+        if (StringUtils.isBlank(fileKey)) {
+            return false;
+        }
+        try {
+            s3Client.headObject(HeadObjectRequest.builder()
+                    .bucket(properties.getBucket())
+                    .key(fileKey)
+                    .build());
+            return true;
+        } catch (NoSuchKeyException e) {
+            return false;
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404) {
+                return false;
+            }
+            log.error("检查对象存在性失败: key={}, statusCode={}, error={}",
+                    fileKey, e.statusCode(), e.getMessage(), e);
+            throw new BusinessException(FileErrorCode.FILE_STORAGE_ERROR,
+                    "校验对象存储文件状态失败: " + e.getMessage());
+        }
+    }
+
     // ────────────────────────── 私有工具方法 ──────────────────────────
 
     /**
@@ -335,7 +367,7 @@ public class BitifulStorage implements FileStorageStrategy {
                 .key(fileKey)
                 .build();
 
-        var presignRequest = software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest.builder()
+        GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
                 .signatureDuration(duration)
                 .getObjectRequest(getObjectRequest)
                 .build();

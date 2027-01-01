@@ -19,6 +19,7 @@ import com.blog.file.infrastructure.converter.FileConverter;
 import com.blog.file.infrastructure.mapper.FileMapper;
 import com.blog.file.infrastructure.storage.FileStorageStrategy;
 import com.blog.file.infrastructure.storage.StorageContext;
+import com.blog.file.validator.FileValidator;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.ApplicationEventPublisher;
@@ -64,19 +65,20 @@ public class FileServiceImpl
         implements IFileService {
 
     private final StorageContext storageContext;
-    private final FileConverter converter;
     private final ApplicationEventPublisher eventPublisher;
+    private final FileValidator fileValidator;
 
     /**
      * 调用父类构造函数注入 converter
      */
     public FileServiceImpl(StorageContext storageContext,
                            FileConverter converter,
-                           ApplicationEventPublisher eventPublisher) {
+                           ApplicationEventPublisher eventPublisher,
+                           FileValidator fileValidator) {
         super(converter);
         this.storageContext = storageContext;
-        this.converter = converter;
         this.eventPublisher = eventPublisher;
+        this.fileValidator = fileValidator;
     }
 
     // BaseServiceImpl 已注入：
@@ -104,6 +106,9 @@ public class FileServiceImpl
     public PreSignedUploadVO generateUploadUrl(PreSignedUrlDTO request) {
         log.info("生成预签名URL: fileName={}, size={}",
                 request.getFileName(), request.getFileSize());
+
+        // 0. 校验扩展名白名单、文件大小上限与 Content-Type 格式
+        fileValidator.validateUploadRequest(request);
 
         // 秒传检测：如果提供了MD5，检查是否已存在相同文件
         if (request.getMd5() != null && !request.getMd5().isBlank()) {
@@ -179,9 +184,16 @@ public class FileServiceImpl
             throw new BusinessException(FileErrorCode.FILE_NOT_FOUND);
         }
 
-        if (file.getUploadStatus() == 1) {
+        if (Integer.valueOf(1).equals(file.getUploadStatus())) {
             log.warn("文件已确认，跳过: fileId={}", fileId);
             return;
+        }
+
+        // 核验对象存储中文件真实存在，防止跳过直传伪造确认回调
+        FileStorageStrategy strategy = storageContext.getStrategy(file.getStorageType());
+        if (!strategy.exists(file.getFileKey())) {
+            throw new BusinessException(FileErrorCode.FILE_NOT_FOUND,
+                    "存储中未找到已上传的文件，请先完成直传后再确认");
         }
 
         // 更新状态

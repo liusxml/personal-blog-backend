@@ -1,5 +1,6 @@
 package com.blog.system.controller;
 
+import com.blog.common.annotation.RateLimit;
 import com.blog.common.constants.CacheKeys;
 import com.blog.common.model.Result;
 import com.blog.common.utils.SecurityUtils;
@@ -45,6 +46,7 @@ public class AuthController {
      * 用户注册
      */
     @PostMapping("/register")
+    @RateLimit(keyPrefix = "auth:register", maxRequests = 5, windowSeconds = 3600)
     @Operation(summary = "用户注册", description = "注册新用户账号")
     public Result<UserVO> register(@Valid @RequestBody RegisterDTO registerDTO) {
         log.info("收到注册请求: username={}, email={}", registerDTO.getUsername(), registerDTO.getEmail());
@@ -56,6 +58,7 @@ public class AuthController {
      * 用户登录
      */
     @PostMapping("/login")
+    @RateLimit(keyPrefix = "auth:login", maxRequests = 10, windowSeconds = 60)
     @Operation(summary = "用户登录", description = "使用用户名/邮箱和密码登录，返回JWT Token")
     public Result<LoginVO> login(@Valid @RequestBody LoginDTO loginDTO) {
         log.info("收到登录请求: username={}", loginDTO.getUsername());

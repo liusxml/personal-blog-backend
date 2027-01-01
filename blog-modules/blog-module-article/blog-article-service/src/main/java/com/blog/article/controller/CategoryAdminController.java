@@ -9,9 +9,19 @@ import com.blog.common.model.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.io.Serializable;
 import java.util.List;
@@ -26,6 +36,7 @@ import java.util.Optional;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/admin/categories")
+@PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
 @Tag(name = "分类管理", description = "分类管理相关接口")
 public class CategoryAdminController {
@@ -61,7 +72,7 @@ public class CategoryAdminController {
      */
     @PostMapping
     @Operation(summary = "创建分类", description = "创建新的文章分类")
-    public Result<Serializable> createCategory(@RequestBody CategoryDTO dto) {
+    public Result<Serializable> createCategory(@Valid @RequestBody CategoryDTO dto) {
         log.info("创建分类: name={}, parentId={}", dto.getName(), dto.getParentId());
         Serializable id = categoryService.saveByDto(dto);
         return Result.success(id);
@@ -74,7 +85,7 @@ public class CategoryAdminController {
     @Operation(summary = "更新分类", description = "更新分类信息")
     public Result<Void> updateCategory(
             @Parameter(description = "分类ID") @PathVariable Long id,
-            @RequestBody CategoryDTO dto) {
+            @Valid @RequestBody CategoryDTO dto) {
         log.info("更新分类: id={}, name={}", id, dto.getName());
         dto.setId(id);
         boolean success = categoryService.updateByDto(dto);

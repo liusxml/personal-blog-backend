@@ -9,8 +9,10 @@ import com.blog.common.model.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,6 +36,7 @@ import java.util.Optional;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/admin/tags")
+@PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
 @Tag(name = "标签管理", description = "标签管理相关接口")
 public class TagAdminController {
@@ -72,7 +75,7 @@ public class TagAdminController {
      */
     @PostMapping
     @Operation(summary = "创建标签", description = "创建新的标签")
-    public Result<Serializable> createTag(@RequestBody TagDTO dto) {
+    public Result<Serializable> createTag(@Valid @RequestBody TagDTO dto) {
         log.info("创建标签: name={}", dto.getName());
         Serializable id = tagService.saveByDto(dto);
         return Result.success(id);
@@ -96,7 +99,7 @@ public class TagAdminController {
     @Operation(summary = "更新标签", description = "更新标签信息")
     public Result<Void> updateTag(
             @Parameter(description = "标签ID") @PathVariable Long id,
-            @RequestBody TagDTO dto) {
+            @Valid @RequestBody TagDTO dto) {
         log.info("更新标签: id={}, name={}", id, dto.getName());
         dto.setId(id);
         boolean success = tagService.updateByDto(dto);

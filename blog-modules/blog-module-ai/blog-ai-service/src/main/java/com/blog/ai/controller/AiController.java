@@ -4,12 +4,17 @@ import com.blog.ai.api.dto.AskRequestDTO;
 import com.blog.ai.api.dto.AskResponseDTO;
 import com.blog.ai.api.service.RagService;
 import com.blog.ai.api.service.TextEmbeddingService;
+import com.blog.common.annotation.RateLimit;
 import com.blog.common.model.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * AI 服务对外接口
@@ -37,6 +42,7 @@ public class AiController {
      */
     @Operation(summary = "RAG 问答", description = "基于博客文章内容语义检索，由 LLM 生成回答")
     @PostMapping("/ask")
+    @RateLimit(keyPrefix = "ai:ask", maxRequests = 10, windowSeconds = 60)
     public Result<AskResponseDTO> ask(@RequestBody @Valid AskRequestDTO request) {
         return Result.success(ragService.ask(request));
     }

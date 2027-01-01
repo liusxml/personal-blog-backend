@@ -2,6 +2,7 @@ package com.blog.article.infrastructure.vector;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.blog.ai.api.service.TextEmbeddingService;
+import com.blog.article.api.enums.ArticleStatus;
 import com.blog.article.domain.entity.ArticleEntity;
 import com.blog.article.infrastructure.mapper.ArticleMapper;
 import dev.langchain4j.data.document.Metadata;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 文章向量生成处理器
@@ -39,9 +41,7 @@ import java.util.List;
  * 调用方：
  * </p>
  * <ul>
- *   <li>{@code ArticleServiceImpl.publishArticle()} — 发布后异步调用 {@link #generateAndSaveAsync(Long)}</li>
- *   <li>{@code ArticleServiceImpl.updateByDto()} — 编辑保存后异步刷新</li>
- *   <li>{@code ArticleServiceImpl.removeById()} — 删除后异步调用 {@link #removeAsync(Long)}</li>
+ *   <li>{@code ArticleEventListener} — 在发布/编辑/归档/删除主事务提交后异步调用 {@link #generateAndSaveSync(Long)} 或 {@link #removeSync(Long)}</li>
  * </ul>
  *
  * @author liusxml
@@ -91,17 +91,14 @@ public class ArticleEmbeddingHandler {
     // ─── 删除 ───────────────────────────────────────────────────────────────
 
     /**
-     * 异步删除 Qdrant 中的文章向量
-     *
-     * <p>
-     * 文章被逻辑删除后调用，清理 Qdrant 中的幽灵数据。
-     * MySQL embedding 列会随逻辑删除一起不可见，无需额外处理。
-     * </p>
+     * 同步删除 Qdrant 中的文章向量（供异步事件监听器或非公开状态守门调用）
      *
      * @param articleId 文章 ID
      */
-    @Async
-    public void removeAsync(Long articleId) {
+    public void removeSync(Long articleId) {
+        if (articleId == null) {
+            return;
+        }
         try {
             embeddingStore.removeAll(
                     MetadataFilterBuilder.metadataKey("articleId")
@@ -128,9 +125,12 @@ public class ArticleEmbeddingHandler {
     public int rebuildAll() {
         List<ArticleEntity> articles = articleMapper.selectList(
                 new LambdaQueryWrapper<ArticleEntity>()
-                        .eq(ArticleEntity::getStatus, 2)      // 已发布
-                        .eq(ArticleEntity::getIsDeleted, 0));  // 未删除
-        log.info("Rebuild all embeddings: found {} published articles", articles.size());
+                        .eq(ArticleEntity::getStatus, ArticleStatus.PUBLISHED.getCode()) // 已发布
+                        .eq(ArticleEntity::getIsDeleted, 0)                              // 未删除
+                        .and(w -> w.isNull(ArticleEntity::getPassword)
+                                .or()
+                                .eq(ArticleEntity::getPassword, "")));                   // 排除密码保护文章
+        log.info("Rebuild all embeddings: found {} public published articles", articles.size());
 
         int successCount = 0;
         for (ArticleEntity article : articles) {
@@ -162,7 +162,19 @@ public class ArticleEmbeddingHandler {
             // 1. 加载文章
             ArticleEntity article = articleMapper.selectById(articleId);
             if (article == null) {
-                log.warn("Article not found, skip embedding: articleId={}", articleId);
+                log.warn("Article not found, remove stale embedding if any: articleId={}", articleId);
+                removeSync(articleId);
+                return;
+            }
+
+            // 1b. 公开可见性守门：仅已发布且无密码保护的文章允许写入公网 RAG 向量库；
+            // 草稿编辑、文章加密或文章归档时主动清理旧向量，防止私密内容经 AI 问答泄漏
+            boolean isPublished = Objects.equals(article.getStatus(), ArticleStatus.PUBLISHED.getCode());
+            boolean isPasswordProtected = StringUtils.isNotBlank(article.getPassword());
+            if (!isPublished || isPasswordProtected) {
+                log.info("Article is not publicly indexable (status={}, protected={}), removing vector: articleId={}",
+                        article.getStatus(), isPasswordProtected, articleId);
+                removeSync(articleId);
                 return;
             }
 

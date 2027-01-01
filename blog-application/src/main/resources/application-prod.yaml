@@ -2,6 +2,10 @@
 #  生产环境配置 (Production Profile)
 #  覆盖 application.yaml 中的 dev 连接地址，指向 Docker Compose 服务名
 # ==============================================================================
+server:
+  # 信任前置 Caddy 反向代理透传的 X-Forwarded-* 请求头，确保 HttpServletRequest.getRemoteAddr() 还原真实访客 IP
+  forward-headers-strategy: framework
+
 spring:
   config:
     activate:
@@ -12,9 +16,9 @@ spring:
     restart:
       enabled: false
 
-  # 数据库：指向 Docker Compose 中的 mysql 服务名
+  # 数据库：指向 Docker Compose 中的 mysql 服务名（开启预处理语句缓存与批处理重写）
   datasource:
-    url: "jdbc:mysql://mysql:3306/blog_db?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false"
+    url: "jdbc:mysql://mysql:3306/blog_db?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048&useServerPrepStmts=true&rewriteBatchedStatements=true"
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
 
@@ -24,6 +28,37 @@ spring:
       host: redis
       port: 6379
       password: ${REDIS_PASSWORD:}
+
+# 生产 CORS 严格限定为受信任的前台与管理后台域名
+app:
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:https://blog.chonkybird.com,https://admin.chonkybird.com}
+
+# 生产 Actuator 最小暴露面 + 仅认证后展示健康详情 + 对齐 Prometheus 15s 采集步长
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  prometheus:
+    metrics:
+      export:
+        step: 15s
+
+# 生产环境彻底关闭 OpenAPI / Swagger UI
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# 生产环境收敛 Spring AI 审计日志级别，避免高频打印完整 Prompt/响应
+logging:
+  level:
+    org.springframework.ai.chat.client.advisor: INFO
 
 # Qdrant：指向 Docker Compose 中的自建 qdrant 服务名（内网非 TLS gRPC）
 qdrant:
@@ -37,17 +72,14 @@ mybatis-plus:
     enabled: false  # 生产环境禁用自动DDL（安全考虑）
 
 # Spring Boot Admin：由于 monitor 容器配置了 profiles: ["monitor"] 按需启动（日常关闭以节约 VPS 内存），
-# 此处默认关闭客户端自动注册（防止启动及后台定时向不存在的 http://monitor:9000/instances 发送请求打印异常堆栈）；
-# 如需开启监控中心，可在环境变量中设置 ADMIN_CLIENT_ENABLED=true
+# 此处默认关闭客户端自动注册；所有管理地址改为 Docker 内网直连（公网 /actuator* 已被 Caddy 拦截）
 spring.boot.admin.client:
   enabled: ${ADMIN_CLIENT_ENABLED:false}
   url: http://monitor:9000
   username: ${ADMIN_SERVER_USERNAME:admin}
   password: ${ADMIN_SERVER_PASSWORD:admin}
-  # 三个 URL 均使用公网域名，SBA UI 图标可在浏览器中打开
-  # SBA Server 通过 DNS → Caddy 反向代理 → backend 仍可正常访问 actuator
   instance:
-    service-url: https://api.chonkybird.com/swagger-ui.html
-    management-url: https://api.chonkybird.com/actuator
-    health-url: https://api.chonkybird.com/actuator/health
+    service-url: http://backend:8080
+    management-url: http://backend:8080/actuator
+    health-url: http://backend:8080/actuator/health
 
