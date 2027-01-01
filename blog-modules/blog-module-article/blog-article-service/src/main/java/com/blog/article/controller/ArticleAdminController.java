@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -59,6 +60,7 @@ import java.util.Optional;
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/admin/articles")
+@PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
 @Tag(name = "文章管理（管理端）", description = "文章的创建、编辑、发布、删除等管理功能")
 public class ArticleAdminController {
@@ -82,7 +84,7 @@ public class ArticleAdminController {
      */
     @GetMapping
     @Operation(summary = "分页查询文章列表", description = "管理端查询文章列表，支持所有状态")
-    public Result<PageResult<ArticleListVO>> listArticles(ArticleQueryDTO query) {
+    public Result<PageResult<ArticleListVO>> listArticles(@Valid ArticleQueryDTO query) {
         log.info("管理端查询文章列表: current={}, size={}, status={}, keyword={}",
                 query.getCurrent(), query.getSize(), query.getStatus(), query.getKeyword());
 

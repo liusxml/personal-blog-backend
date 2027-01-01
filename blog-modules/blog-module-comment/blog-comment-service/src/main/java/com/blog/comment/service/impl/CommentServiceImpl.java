@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.blog.comment.api.dto.CommentDTO;
 import com.blog.comment.api.dto.CommentQueryDTO;
+import com.blog.comment.api.dto.CommentReportDTO;
 import com.blog.comment.api.enums.CommentStatus;
 import com.blog.comment.api.enums.CommentTargetType;
 import com.blog.comment.api.enums.ReportStatus;
@@ -24,7 +25,9 @@ import com.blog.comment.domain.processor.ProcessContext;
 import com.blog.comment.domain.state.CommentState;
 import com.blog.comment.domain.state.CommentStateFactory;
 import com.blog.comment.infrastructure.converter.CommentConverter;
+import com.blog.comment.infrastructure.mapper.CommentLikeMapper;
 import com.blog.comment.infrastructure.mapper.CommentMapper;
+import com.blog.comment.infrastructure.mapper.CommentReportMapper;
 import com.blog.comment.metrics.CommentMetrics;
 import com.blog.comment.service.ICommentService;
 import com.blog.common.base.BaseServiceImpl;
@@ -36,6 +39,8 @@ import com.blog.common.utils.TreeBuilder;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,22 +70,22 @@ public class CommentServiceImpl
     private final TreeBuilder<CommentTreeVO, String> treeBuilder;
     private final CommentStateFactory stateFactory;
     private final CommentProcessorChain processorChain;
-    private final com.blog.comment.infrastructure.mapper.CommentLikeMapper commentLikeMapper;
-    private final com.blog.comment.infrastructure.mapper.CommentReportMapper commentReportMapper;
-    private final org.springframework.context.ApplicationEventPublisher applicationEventPublisher;
+    private final CommentLikeMapper commentLikeMapper;
+    private final CommentReportMapper commentReportMapper;
+    private final ApplicationEventPublisher applicationEventPublisher;
     private final MentionParser mentionParser;
     private final ObjectMapper objectMapper;
     private final CommentMetrics commentMetrics;
 
     public CommentServiceImpl(CommentConverter converter,
-            CommentStateFactory stateFactory,
-            CommentProcessorChain processorChain,
-            com.blog.comment.infrastructure.mapper.CommentLikeMapper commentLikeMapper,
-            com.blog.comment.infrastructure.mapper.CommentReportMapper commentReportMapper,
-            org.springframework.context.ApplicationEventPublisher applicationEventPublisher,
-            MentionParser mentionParser,
-            ObjectMapper objectMapper,
-            CommentMetrics commentMetrics) {
+                              CommentStateFactory stateFactory,
+                              CommentProcessorChain processorChain,
+                              CommentLikeMapper commentLikeMapper,
+                              CommentReportMapper commentReportMapper,
+                              ApplicationEventPublisher applicationEventPublisher,
+                              MentionParser mentionParser,
+                              ObjectMapper objectMapper,
+                              CommentMetrics commentMetrics) {
         super(converter);
         this.stateFactory = stateFactory;
         this.processorChain = processorChain;
@@ -168,16 +173,21 @@ public class CommentServiceImpl
      */
     @Override
     protected void preUpdate(CommentEntity entity) {
-        // ✅ 检测 content 是否变更
+        // ✅ 检测评论是否存在并校验归属权（防水平越权）
         CommentEntity existing = getById(entity.getId());
 
         if (existing == null) {
-            log.warn("评论不存在: id={}", entity.getId());
-            return;
+            throw new BusinessException(SystemErrorCode.NOT_FOUND, "评论不存在");
+        }
+
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        boolean isOwner = currentUserId != null && Objects.equals(existing.getCreateBy(), currentUserId);
+        if (!isOwner && !SecurityUtils.hasRole("ROLE_ADMIN")) {
+            throw new BusinessException(SystemErrorCode.ACCESS_DENIED, "无权修改他人评论");
         }
 
         // 只有内容变更时才重新处理
-        if (!existing.getContent().equals(entity.getContent())) {
+        if (entity.getContent() != null && !Objects.equals(existing.getContent(), entity.getContent())) {
             log.info("评论内容已修改，重新渲染 HTML: id={}", entity.getId());
 
             // 重新执行责任链
@@ -367,11 +377,12 @@ public class CommentServiceImpl
             throw new BusinessException(SystemErrorCode.NOT_FOUND, "评论不存在");
         }
 
-        // TODO: 验证是否为当前用户的评论（Phase 3 后续实现）
-        // Long currentUserId = SecurityUtils.getCurrentUserId();
-        // if (!comment.getCreateBy().equals(currentUserId)) {
-        // throw new BusinessException(SystemErrorCode.ACCESS_DENIED, "无权删除他人评论");
-        // }
+        // 水平越权防线：仅评论作者本人或管理员允许删除
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        boolean isOwner = currentUserId != null && Objects.equals(comment.getCreateBy(), currentUserId);
+        if (!isOwner && !SecurityUtils.hasRole("ROLE_ADMIN")) {
+            throw new BusinessException(SystemErrorCode.ACCESS_DENIED, "无权删除他人评论");
+        }
 
         CommentState state = stateFactory.getState(comment.getStatus());
         state.deleteByUser(comment);
@@ -399,19 +410,27 @@ public class CommentServiceImpl
     @Transactional(rollbackFor = Exception.class)
     public void likeComment(Long commentId) {
         Long userId = SecurityUtils.getCurrentUserId();
+        if (userId == null) {
+            throw new BusinessException(SystemErrorCode.UNAUTHORIZED, "请先登录后再点赞");
+        }
 
         // 幂等性检查
         if (commentLikeMapper.hasLiked(userId, commentId)) {
             return; // 已点赞，直接返回
         }
 
-        // 插入点赞记录
+        // 插入点赞记录（并发重复插入触发唯一键冲突时做幂等兜底）
         CommentLikeEntity like = new CommentLikeEntity();
         like.setCommentId(commentId);
         like.setUserId(userId);
-        commentLikeMapper.insert(like);
+        try {
+            commentLikeMapper.insert(like);
+        } catch (DuplicateKeyException e) {
+            log.debug("重复点赞唯一键冲突，按幂等忽略: userId={}, commentId={}", userId, commentId);
+            return;
+        }
 
-        // 发布事件（异步更新计数）
+        // 发布事件（事务提交后异步更新计数）
         applicationEventPublisher.publishEvent(new CommentLikedEvent(commentId));
 
         log.info("用户点赞评论: userId={}, commentId={}", userId, commentId);
@@ -421,17 +440,18 @@ public class CommentServiceImpl
     @Transactional(rollbackFor = Exception.class)
     public void unlikeComment(Long commentId) {
         Long userId = SecurityUtils.getCurrentUserId();
+        if (userId == null) {
+            throw new BusinessException(SystemErrorCode.UNAUTHORIZED, "请先登录后再取消点赞");
+        }
 
-        // 使用逻辑删除（BaseMapper.deleteById 自动使用 @TableLogic）
-        CommentLikeEntity like = commentLikeMapper.selectOne(
-                new LambdaQueryWrapper<CommentLikeEntity>()
-                        .eq(CommentLikeEntity::getUserId, userId)
-                        .eq(CommentLikeEntity::getCommentId, commentId));
+        // 先检查是否存在有效点赞（避免清理历史逻辑删除残留时误扣 like_count）
+        boolean wasLiked = commentLikeMapper.hasLiked(userId, commentId);
 
-        if (like != null) {
-            commentLikeMapper.deleteById(like.getId());
+        // 物理删除（绕过 @TableLogic，根治二次点赞触发 uk_user_comment 唯一键冲突）
+        int deleted = commentLikeMapper.physicalDeleteByUserAndComment(userId, commentId);
 
-            // 发布取消点赞事件
+        if (wasLiked && deleted > 0) {
+            // 发布取消点赞事件（事务提交后异步更新计数）
             applicationEventPublisher.publishEvent(new CommentUnlikedEvent(commentId));
 
             log.info("用户取消点赞: userId={}, commentId={}", userId, commentId);
@@ -446,7 +466,7 @@ public class CommentServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Long reportComment(com.blog.comment.api.dto.CommentReportDTO dto) {
+    public Long reportComment(CommentReportDTO dto) {
         Long userId = SecurityUtils.getCurrentUserId();
 
         // 创建举报记录

@@ -54,9 +54,10 @@ FROM eclipse-temurin:21-jre-alpine AS runtime
 
 WORKDIR /app
 
-# ── 安全配置：创建非 root 用户（Spring Boot 官方指南要求）─────────────────
+# ── 安全与时区配置：安装 tzdata（确保 Asia/Shanghai 生效）并创建非 root 用户 ──
 # ⚠️ 必须在 ADD --chown=appuser 之前创建用户，否则构建报错
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN apk add --no-cache tzdata && \
+    addgroup -S appgroup && adduser -S appuser -G appgroup
 
 # ── OpenTelemetry Java Agent（无侵入链路追踪）────────────────────────────
 # 版本锁定（避免 latest 带来的不可控升级风险）
@@ -83,13 +84,15 @@ EXPOSE 8080
 
 # ── 启动命令 ─────────────────────────────────────────────────────────────
 # Spring Boot 3.5 jarmode=tools 提取后直接使用标准 -jar app.jar 启动（比旧版 JarLauncher 启动更快且支持 CDS）
-# -XX:+UseContainerSupport   让 JVM 感知 Docker 的内存限制
-# -XX:MaxRAMPercentage=75.0  JVM 最多使用容器分配内存的 75%
-# -Djava.security.egd        加快 SecureRandom 初始化，避免启动卡顿
+# -XX:MaxRAMPercentage=60.0  为堆外 Metaspace、DirectByteBuffer、OTel Agent 预留 40% 容器内存，避免 OOMKill
+# -XX:MaxMetaspaceSize=256m  收敛元空间上限，防止动态代理/类加载无界膨胀
+# -XX:+ExitOnOutOfMemoryError 发生 OOM 立即退出由 Docker restart 策略自愈，避免僵尸半死状态
+# -Duser.timezone=Asia/Shanghai 固定 JVM 时区与 MySQL serverTimezone 对齐
 ENTRYPOINT ["java", \
-  "-XX:+UseContainerSupport", \
-  "-XX:MaxRAMPercentage=75.0", \
-  "-Djava.security.egd=file:/dev/./urandom", \
+  "-XX:MaxRAMPercentage=60.0", \
+  "-XX:MaxMetaspaceSize=256m", \
+  "-XX:+ExitOnOutOfMemoryError", \
+  "-Duser.timezone=Asia/Shanghai", \
   "-jar", \
   "app.jar", \
   "--spring.profiles.active=prod"]

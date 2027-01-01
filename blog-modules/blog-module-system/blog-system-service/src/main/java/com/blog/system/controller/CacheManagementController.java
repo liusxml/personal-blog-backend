@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,7 +35,8 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @RestController
-@RequestMapping("/actuator/cache")
+@RequestMapping("/api/v1/admin/cache")
+@PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
 @Tag(name = "缓存管理", description = "提供缓存查询、清除、预热等运维管理功能")
 public class CacheManagementController {
@@ -221,15 +223,13 @@ public class CacheManagementController {
                 return Result.success(result);
             }
 
-            // 获取 Redis 连接
-            var connection = connectionFactory.getConnection();
-
-            // 使用 serverCommands() 替代已弃用的 info()
-            var serverCommands = connection.serverCommands();
-            var info = serverCommands.info();
-
-            // 检查 info 是否为 null
-            String infoString = (info != null) ? info.toString() : "N/A";
+            // 获取 Redis 连接（try-with-resources 确保归还连接，防止连接池耗尽）
+            String infoString;
+            try (var connection = connectionFactory.getConnection()) {
+                var serverCommands = connection.serverCommands();
+                var info = serverCommands.info();
+                infoString = (info != null) ? info.toString() : "N/A";
+            }
 
             RedisInfoVO result = new RedisInfoVO();
             result.setSuccess(true);

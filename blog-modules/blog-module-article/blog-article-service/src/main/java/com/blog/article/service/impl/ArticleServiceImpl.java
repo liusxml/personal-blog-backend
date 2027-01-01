@@ -10,12 +10,12 @@ import com.blog.article.api.enums.ArticleStatus;
 import com.blog.article.api.vo.ArticleDetailVO;
 import com.blog.article.api.vo.ArticleListVO;
 import com.blog.article.domain.entity.ArticleEntity;
+import com.blog.article.domain.event.ArticleEmbeddingSyncEvent;
 import com.blog.article.domain.event.ArticlePublishedEvent;
 import com.blog.article.domain.state.ArticleState;
 import com.blog.article.domain.state.ArticleStateFactory;
 import com.blog.article.infrastructure.converter.ArticleConverter;
 import com.blog.article.infrastructure.mapper.ArticleMapper;
-import com.blog.article.infrastructure.vector.ArticleEmbeddingHandler;
 import com.blog.article.metrics.ArticleMetrics;
 import com.blog.article.service.IArticleService;
 import com.blog.article.service.ITagService;
@@ -94,7 +94,6 @@ public class ArticleServiceImpl
      */
     private final TextEmbeddingService embeddingService;
     private final EmbeddingStore<TextSegment> embeddingStore;
-    private final ArticleEmbeddingHandler embeddingHandler;
 
     /**
      * 调用父类构造函数注入 converter
@@ -108,8 +107,7 @@ public class ArticleServiceImpl
                               BingWallpaperService bingWallpaperService,
                               ITagService tagService,
                               TextEmbeddingService embeddingService,
-                              EmbeddingStore<TextSegment> embeddingStore,
-                              ArticleEmbeddingHandler embeddingHandler) {
+                              EmbeddingStore<TextSegment> embeddingStore) {
         super(converter);
         this.converter = converter;
         this.stateFactory = stateFactory;
@@ -121,7 +119,6 @@ public class ArticleServiceImpl
         this.tagService = tagService;
         this.embeddingService = embeddingService;
         this.embeddingStore = embeddingStore;
-        this.embeddingHandler = embeddingHandler;
     }
 
     /**
@@ -247,8 +244,8 @@ public class ArticleServiceImpl
             if (dto.getTagIds() != null) {
                 tagService.bindArticleTags(articleId, dto.getTagIds());
             }
-            // 文章内容变更后异步刷新向量（Qdrant + MySQL 双写）
-            embeddingHandler.generateAndSaveAsync(articleId);
+            // 通过事务提交后事件异步刷新向量（Qdrant + MySQL 双写），避免未提交脏读与回滚分叉
+            eventPublisher.publishEvent(new ArticleEmbeddingSyncEvent(articleId, false));
         }
         return success;
     }
@@ -268,7 +265,7 @@ public class ArticleServiceImpl
         if (success && id != null) {
             Long articleId = Long.parseLong(id.toString());
             tagService.bindArticleTags(articleId, Collections.emptyList());
-            embeddingHandler.removeAsync(articleId);
+            eventPublisher.publishEvent(new ArticleEmbeddingSyncEvent(articleId, true));
         }
         return success;
     }
@@ -321,6 +318,7 @@ public class ArticleServiceImpl
      * @param articleId 文章ID
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void publishArticle(Long articleId) {
         log.info("发布文章: articleId={}", articleId);
 
@@ -360,6 +358,7 @@ public class ArticleServiceImpl
      * @param articleId 文章ID
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void archiveArticle(Long articleId) {
         log.info("归档文章: articleId={}", articleId);
 
@@ -374,6 +373,9 @@ public class ArticleServiceImpl
 
         baseMapper.updateById(article);
 
+        // 归档后在事务提交后清理 Qdrant 向量
+        eventPublisher.publishEvent(new ArticleEmbeddingSyncEvent(articleId, true));
+
         log.info("文章归档成功: id={}", articleId);
     }
 
@@ -387,6 +389,7 @@ public class ArticleServiceImpl
      * @param articleId 文章ID
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void unarchiveArticle(Long articleId) {
         log.info("恢复归档文章: articleId={}", articleId);
 
@@ -400,6 +403,9 @@ public class ArticleServiceImpl
         state.unarchive(article);
 
         baseMapper.updateById(article);
+
+        // 恢复后在事务提交后按可见性条件重新同步向量
+        eventPublisher.publishEvent(new ArticleEmbeddingSyncEvent(articleId, false));
 
         log.info("文章恢复成功: id={}", articleId);
     }

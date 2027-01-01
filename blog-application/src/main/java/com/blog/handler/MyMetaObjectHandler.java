@@ -113,13 +113,14 @@ public class MyMetaObjectHandler implements MetaObjectHandler {
                     metaObject.getOriginalObject().getClass().getSimpleName());
         }
 
-        // 填充更新时间（必填）
-        this.strictUpdateFill(metaObject, FIELD_UPDATE_TIME, LocalDateTime::now, LocalDateTime.class);
+        // 先查再改（如 BaseServiceImpl.updateByDto）实体中 updateTime / updateBy 已有旧值，
+        // strictUpdateFill 会跳过非空属性，按 MyBatis-Plus 3.5 官方文档需用 setFieldValByName 强制刷新
+        this.setFieldValByName(FIELD_UPDATE_TIME, LocalDateTime.now(), metaObject);
 
         // 填充更新人ID（可选，需登录态）
         Long currentUserId = getCurrentUserId();
         if (currentUserId != null) {
-            this.strictUpdateFill(metaObject, FIELD_UPDATE_BY, () -> currentUserId, Long.class);
+            this.setFieldValByName(FIELD_UPDATE_BY, currentUserId, metaObject);
         }
     }
 

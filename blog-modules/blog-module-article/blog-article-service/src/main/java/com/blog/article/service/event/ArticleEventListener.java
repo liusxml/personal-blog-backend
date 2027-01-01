@@ -1,5 +1,6 @@
 package com.blog.article.service.event;
 
+import com.blog.article.domain.event.ArticleEmbeddingSyncEvent;
 import com.blog.article.domain.event.ArticlePublishedEvent;
 import com.blog.article.infrastructure.mapper.ArticleMapper;
 import com.blog.article.infrastructure.vector.ArticleEmbeddingHandler;
@@ -10,6 +11,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 文章事件监听器
@@ -61,6 +64,24 @@ public class ArticleEventListener {
     }
 
     /**
+     * 处理文章向量同步事件（在主事务提交后异步执行，彻底避免提交前脏读与回滚分叉）
+     *
+     * @param event 向量同步事件
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void handleArticleEmbeddingSync(ArticleEmbeddingSyncEvent event) {
+        if (event == null || event.articleId() == null) {
+            return;
+        }
+        if (event.removeOnly()) {
+            embeddingHandler.removeSync(event.articleId());
+        } else {
+            embeddingHandler.generateAndSaveSync(event.articleId());
+        }
+    }
+
+    /**
      * 处理文章发布事件
      *
      * <p>
@@ -75,7 +96,7 @@ public class ArticleEventListener {
      *
      * @param event 发布事件
      */
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void handleArticlePublished(ArticlePublishedEvent event) {
         log.info("处理文章发布事件: articleId={}, title={}", event.getArticleId(), event.getTitle());
 

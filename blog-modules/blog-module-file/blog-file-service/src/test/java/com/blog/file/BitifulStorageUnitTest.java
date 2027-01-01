@@ -16,6 +16,9 @@ import org.springframework.mock.web.MockMultipartFile;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -330,5 +333,21 @@ class BitifulStorageUnitTest {
         assertThatThrownBy(() -> BitifulStorage.generateFileKey(null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("原始文件名不能为空");
+    }
+
+    // ==================== exists 存在性检查测试 ====================
+
+    @Test
+    @DisplayName("测试 exists - 对象存在返回 true，不存在返回 false")
+    void testExists() {
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().build());
+        assertThat(bitifulStorage.exists("uploads/ok.jpg")).isTrue();
+
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(NoSuchKeyException.builder().message("Not Found").build());
+        assertThat(bitifulStorage.exists("uploads/missing.jpg")).isFalse();
+
+        assertThat(bitifulStorage.exists("")).isFalse();
     }
 }

@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -62,6 +63,7 @@ public class FileController {
      * </p>
      */
     @PostMapping("/presigned")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "生成预签名上传URL", description = "返回预签名URL供前端直传Bitiful S4")
     public Result<PreSignedUploadVO> generateUploadUrl(@Valid @RequestBody PreSignedUrlDTO request) {
         log.info("生成预签名URL请求: fileName={}", request.getFileName());
@@ -79,6 +81,7 @@ public class FileController {
      * </p>
      */
     @PatchMapping("/{fileId}/confirm")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "确认上传完成", description = "前端上传成功后调用，更新文件状态为已完成")
     public Result<Void> confirmUpload(@PathVariable Long fileId) {
         log.info("确认上传: fileId={}", fileId);
@@ -96,6 +99,7 @@ public class FileController {
      * </p>
      */
     @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "分页查询文件列表", description = "管理端文件列表，支持筛选")
     public Result<PageResult<FileVO>> pageList(
             @RequestParam(defaultValue = "1") int pageNum,
@@ -117,6 +121,7 @@ public class FileController {
      * </p>
      */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "删除文件", description = "逻辑删除文件记录并删除存储中的文件")
     public Result<Void> deleteById(@PathVariable Long id) {
         log.info("删除文件: id={}", id);
@@ -130,6 +135,7 @@ public class FileController {
      * 根据 ID 获取文件信息
      */
     @GetMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "获取文件信息", description = "根据ID查询文件详细信息")
     public Result<FileVO> getById(@PathVariable Long id) {
         log.info("查询文件: id={}", id);
@@ -148,12 +154,13 @@ public class FileController {
      * </p>
      */
     @GetMapping("/{id}/access-url")
-    @Operation(summary = "获取文件访问URL", description = "动态生成预签名GET URL（7天有效）")
+    @Operation(summary = "获取文件访问URL", description = "动态生成预签名GET URL（最长7天有效）")
     public Result<String> getAccessUrl(@PathVariable Long id,
                                        @RequestParam(defaultValue = "60") int expireMinutes) {
-        log.info("获取访问URL: id={}, expireMinutes={}", id, expireMinutes);
+        int clampedExpireMinutes = Math.clamp(expireMinutes, 1, 10080);
+        log.info("获取访问URL: id={}, expireMinutes={}", id, clampedExpireMinutes);
 
-        String accessUrl = fileService.getAccessUrl(id, expireMinutes);
+        String accessUrl = fileService.getAccessUrl(id, clampedExpireMinutes);
 
         return Result.success(accessUrl);
     }
