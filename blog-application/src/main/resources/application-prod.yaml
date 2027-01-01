@@ -25,6 +25,12 @@ spring:
       port: 6379
       password: ${REDIS_PASSWORD:}
 
+# Qdrant：指向 Docker Compose 中的自建 qdrant 服务名（内网非 TLS gRPC）
+qdrant:
+  host: ${QDRANT_HOST:qdrant}
+  port: ${QDRANT_PORT:6334}
+  use-tls: ${QDRANT_USE_TLS:false}
+
 # MyBatis-Plus Auto DDL 配置
 mybatis-plus:
   auto-ddl:

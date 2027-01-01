@@ -6,12 +6,13 @@ import dev.langchain4j.store.embedding.qdrant.QdrantEmbeddingStore;
 import io.qdrant.client.QdrantClient;
 import io.qdrant.client.QdrantGrpcClient;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Qdrant Cloud 向量数据库配置
+ * 自建 Qdrant 向量数据库配置
  *
  * <p>
  * 提供两个 Spring Bean：
@@ -23,7 +24,8 @@ import org.springframework.context.annotation.Configuration;
  * </ul>
  *
  * <p>
- * 连接说明：使用 gRPC 端口 6334 + TLS，适配 Qdrant Cloud 要求。
+ * 连接说明：生产环境通过 Docker 内网 {@code qdrant:6334} 非 TLS gRPC 连接自建 Qdrant 容器；
+ * 本地开发默认连接 {@code 127.0.0.1:6334}（可通过 SSH 隧道转发至 VPS）。
  * API Key 通过环境变量 {@code QDRANT_API_KEY} 注入，禁止硬编码。
  * </p>
  *
@@ -34,13 +36,16 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class QdrantEmbeddingStoreConfig {
 
-    @Value("${qdrant.host:6536a180-3042-4194-a009-afe5b7e50051.us-east-1-1.aws.cloud.qdrant.io}")
+    @Value("${qdrant.host:127.0.0.1}")
     private String host;
 
     @Value("${qdrant.port:6334}")
     private int port;
 
-    @Value("${qdrant.api-key}")
+    @Value("${qdrant.use-tls:false}")
+    private boolean useTls;
+
+    @Value("${qdrant.api-key:}")
     private String apiKey;
 
     @Value("${qdrant.collection-name:articles}")
@@ -52,17 +57,18 @@ public class QdrantEmbeddingStoreConfig {
      * <p>
      * 使用官方 {@code QdrantGrpcClient.newBuilder(host, port, useTls, checkCompatibility)} 重载：
      * <ul>
-     *   <li>{@code useTransportLayerSecurity = true}：Qdrant Cloud 强制要求 TLS 加密连接</li>
-     *   <li>{@code checkCompatibility = false}：跳过启动时的跨版本比对请求（消除 client 1.17 vs server 1.19 警告，并节省一次跨国 gRPC 往返耗时）</li>
+     *   <li>{@code useTransportLayerSecurity}：默认 {@code false}，适配 Docker 内网与 SSH 隧道直连自建实例</li>
+     *   <li>{@code checkCompatibility = false}：跳过启动时的版本比对探针，避免客户端与服务端小版本差异产生噪音警告</li>
      * </ul>
      * </p>
      */
     @Bean
     public QdrantClient qdrantClient() {
-        return new QdrantClient(
-                QdrantGrpcClient.newBuilder(host, port, true, false)
-                        .withApiKey(apiKey)
-                        .build());
+        var builder = QdrantGrpcClient.newBuilder(host, port, useTls, false);
+        if (StringUtils.isNotBlank(apiKey)) {
+            builder.withApiKey(apiKey);
+        }
+        return new QdrantClient(builder.build());
     }
 
     /**
@@ -74,8 +80,8 @@ public class QdrantEmbeddingStoreConfig {
      */
     @Bean
     public EmbeddingStore<TextSegment> embeddingStore(QdrantClient qdrantClient) {
-        log.info("Initializing QdrantEmbeddingStore: host={}, port={}, collection={}",
-                host, port, collectionName);
+        log.info("Initializing QdrantEmbeddingStore: host={}, port={}, useTls={}, collection={}",
+                host, port, useTls, collectionName);
         return QdrantEmbeddingStore.builder()
                 .client(qdrantClient)
                 .collectionName(collectionName)

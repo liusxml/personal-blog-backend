@@ -362,14 +362,15 @@ langchain4j:
         dimension: 1024                  # 1536 LangChain4j 库校验暂不支持，用默认值 1024
 
 # ==============================================================================
-#  11. Qdrant Cloud 向量数据库配置
+#  11. Qdrant 向量数据库配置（自建）
 # ==============================================================================
 qdrant:
   # gRPC 连接（LangChain4j QdrantEmbeddingStore 使用 gRPC 6334，REST API 使用 6333）
-  host: ${QDRANT_HOST:6536a180-3042-4194-a009-afe5b7e50051.us-east-1-1.aws.cloud.qdrant.io}
+  # 本地开发默认通过 SSH 隧道或本地容器访问 127.0.0.1:6334；生产环境由 application-prod.yaml 指向 Docker 内网 qdrant:6334
+  host: ${QDRANT_HOST:127.0.0.1}
   port: ${QDRANT_PORT:6334}
-  # API Key 必填，从 Qdrant Cloud 控制台获取（Cluster → Data Access Control → API Keys）
-  # 生产环境通过环境变量注入: export QDRANT_API_KEY=your-qdrant-api-key
+  use-tls: ${QDRANT_USE_TLS:false}
+  # API Key 与自建 Qdrant 容器 QDRANT__SERVICE__API_KEY 保持一致，生产环境通过环境变量注入
   api-key: ${QDRANT_API_KEY:dev-qdrant-placeholder}
   collection-name: articles             # Qdrant Collection 名称（与文章向量对应）
   vector-dimension: 1024                # 向量维度，与 text-embedding-v4 的 dimension 保持一致

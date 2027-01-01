@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  * Qdrant Collection 初始化器
  *
  * <p>
- * 应用启动时自动检查 Qdrant Cloud 中的 {@code articles} Collection 是否存在，
+ * 应用启动时自动检查自建 Qdrant 中的 {@code articles} Collection 是否存在，
  * 不存在则自动创建（幂等操作，多次启动安全）。
  * </p>
  *
@@ -80,8 +80,8 @@ public class QdrantCollectionInitializer {
             ensurePayloadIndex();
 
         } catch (Exception e) {
-            // 不阻断启动，仅打印单行警告日志（避免远端 Qdrant Cloud 休眠或网络波动时刷屏堆栈）
-            log.warn("跳过 Qdrant collection '{}' 启动初始化（远端连接暂不可用: {}）",
+            // 不阻断启动，仅打印单行警告日志（避免本地开发未建立隧道或容器暂未就绪时刷屏堆栈）
+            log.warn("跳过 Qdrant collection '{}' 启动初始化（连接暂不可用: {}）",
                     collectionName, e.getMessage());
         }
     }
